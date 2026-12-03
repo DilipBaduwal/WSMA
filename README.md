@@ -28,12 +28,13 @@ You can use `TMDB_ACCESS_TOKEN` instead of `TMDB_API_KEY`. Supabase's publishabl
 
 ## Set up Supabase
 
-1. Create a Supabase project and enable the Email provider under Authentication.
+1. Create a Supabase project and enable the Email and Google providers under Authentication.
 2. In the Supabase SQL Editor, run [`supabase/schema.sql`](./supabase/schema.sql). It creates the watchlist/vote tables, row-level security policies, and safe vote-summary functions.
 3. Add the project URL and publishable/anon key to `.env` for local development. Set the same values as environment variables in your hosting provider for deployment.
-4. In Authentication URL settings, set your site URL and allow the local URL (`http://localhost:3000/**`) plus your production domain as redirect URLs.
+4. Configure Google OAuth in Supabase's Google provider settings with a Google OAuth client ID and secret. In Google Cloud, add the callback URL shown by Supabase as an authorized redirect URI. Do not put the Google client secret in this repository.
+5. In Authentication URL settings, set your production site URL and allow `https://whatsonscreen.com/**` plus `http://localhost:3000/**` as redirect URLs.
 
-Users can create an account with an email and password. When email confirmation is enabled, they must confirm the email before signing in. Watchlist entries and votes are private to the signed-in user; only aggregate vote counts are exposed to visitors.
+Users can sign in with Google or create an account with an email and password. Email confirmation links return to the current site origin. Watchlist entries and votes are private to the signed-in user; only aggregate vote counts are exposed to visitors.
 The browser loads the Supabase JavaScript client from jsDelivr when Supabase is configured.
 
 ## Run locally

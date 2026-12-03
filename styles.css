@@ -102,6 +102,11 @@ a{color:inherit}
 .saved-grid img{display:block;width:100%;height:150px;object-fit:cover;margin-bottom:8px}
 .saved-grid b{display:block;font:600 13px/1.2 var(--serif)}
 .saved-grid small{display:block;color:#9b9c98;font:8px var(--mono);margin-top:5px}
+.google-signin{width:100%;border:1px solid #555754;background:#222426;color:#fff;padding:12px;font:10px var(--mono);cursor:pointer}
+.google-signin:hover{border-color:#ed7059;color:#ed7059}
+.google-signin:disabled{opacity:.6;cursor:wait}
+.auth-divider{display:flex;align-items:center;gap:12px;color:#92938f;font:8px var(--mono);text-transform:uppercase}
+.auth-divider:before,.auth-divider:after{content:"";height:1px;flex:1;background:#3b3d3e}
 .auth-form{display:grid;gap:8px;max-width:420px;margin:20px 0 12px}
 .auth-form label{color:#c4c4c1;font:9px var(--mono)}
 .auth-form input{width:100%;border:1px solid #4b4d4d;background:#222426;color:#fff;padding:12px;font:11px var(--mono)}

@@ -440,6 +440,8 @@ function renderAuthDialog(message = '') {
   content.innerHTML = `<article class="detail-sheet auth-sheet"><div class="detail-body">
     <div class="eyebrow">YOUR WHAT'S ON SCREEN ACCOUNT</div>
     <h2 id="dialogTitle">${isSignup ? 'Create account' : 'Sign in'}</h2>
+    <button class="google-signin" id="googleSignInButton" type="button">Continue with Google</button>
+    <div class="auth-divider"><span>or use email</span></div>
     <form class="auth-form" id="authForm">
       <label for="authEmail">Email</label>
       <input id="authEmail" name="email" type="email" autocomplete="email" required maxlength="254">
@@ -450,6 +452,7 @@ function renderAuthDialog(message = '') {
     </form>
     <button class="auth-mode-toggle" id="authModeToggle" type="button">${isSignup ? 'Already have an account? Sign in' : 'New here? Create an account'}</button>
   </div></article>`;
+  content.querySelector('#googleSignInButton').addEventListener('click', signInWithGoogle);
   content.querySelector('#authForm').addEventListener('submit', submitAuthForm);
   content.querySelector('#authModeToggle').addEventListener('click', () => {
     authMode = authMode === 'signin' ? 'signup' : 'signin';
@@ -530,7 +533,11 @@ async function submitAuthForm(event) {
   try {
     if (!supabaseClient) throw new Error(authInitializationError || 'Login is not configured yet.');
     if (authMode === 'signup') {
-      const { data, error } = await supabaseClient.auth.signUp({ email, password });
+      const { data, error } = await supabaseClient.auth.signUp({
+        email,
+        password,
+        options: { emailRedirectTo: window.location.origin }
+      });
       if (error) throw error;
       if (!data.session) {
         renderAuthStatus('Account created. Check your email to confirm it, then sign in.');
@@ -546,6 +553,24 @@ async function submitAuthForm(event) {
     console.error(error);
     renderAuthStatus(error.message || 'Could not sign in. Please try again.', true);
     submit.disabled = false;
+  }
+}
+
+async function signInWithGoogle(event) {
+  const button = event.currentTarget;
+  button.disabled = true;
+  renderAuthStatus('Connecting to Google…');
+  try {
+    if (!supabaseClient) throw new Error(authInitializationError || 'Login is not configured yet.');
+    const { error } = await supabaseClient.auth.signInWithOAuth({
+      provider: 'google',
+      options: { redirectTo: window.location.origin }
+    });
+    if (error) throw error;
+  } catch (error) {
+    console.error(error);
+    renderAuthStatus(error.message || 'Google sign-in failed. Please try again.', true);
+    button.disabled = false;
   }
 }
 
