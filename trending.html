@@ -1,12 +1,28 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#111315"><title>Popular — What's On Screen</title><link rel="preconnect" href="https://image.tmdb.org"><link rel="stylesheet" href="styles.css"></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#111315"><title>Popular OTT — What's On Screen</title><link rel="preconnect" href="https://image.tmdb.org"><link rel="stylesheet" href="styles.css"><script async src="https://www.googletagmanager.com/gtm.js?id=GTM-FVTT6CZ9"></script><script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());</script></head>
 <body>
 <header class="topbar">
   <a class="brand" href="/" aria-label="What's On Screen home"><img src="logo.jpeg" alt=""><span>WHAT'S ON<br><b>SCREEN</b></span></a>
-  <nav aria-label="Main navigation"><a href="/">Discover</a><a href="/latest.html">New & Upcoming</a><a class="nav-active" href="/trending.html">Popular</a><a href="/collections.html">Collections</a><a href="/reviews.html">Reviews</a></nav>
+  <nav aria-label="Main navigation"><a href="/">Discover</a><a href="/latest.html">New & Upcoming</a><a class="nav-active" href="/trending.html">Popular OTT</a><a href="/collections.html">Collections</a><a href="/reviews.html">Reviews</a></nav>
   <div class="actions"><div class="search-wrap"><form class="search-box" id="movieSearchForm" role="search"><label class="visually-hidden" for="movieSearch">Search movies on TMDB</label><span aria-hidden="true">⌕</span><input id="movieSearch" type="search" placeholder="Search movies" autocomplete="off" maxlength="100"><button type="submit">Search</button></form><div class="search-results" id="searchResults" role="region" aria-label="Movie search results" aria-live="polite" hidden></div></div><a class="join" href="/#community">Join the conversation</a></div>
 </header>
-<main><section class="dark-section page page-trending"><div class="eyebrow">POPULARITY · SEPARATE CLASSIFICATION</div><h1>Popular Hindi<br><em>films.</em></h1><p class="page-intro">Popular Hindi titles are selected by TMDB catalogue interest, with recent releases reserved for the separate new releases list. This is not a box-office chart. Community votes are shown separately from TMDB ratings.</p><div class="trend-grid" id="trendGrid" aria-live="polite"><p class="loading-note">Loading popular Hindi movies…</p></div></section></main>
+<main>
+  <section class="dark-section page page-trending">
+    <div class="eyebrow">POPULAR OTT · INDIA</div>
+    <h1>Stream something<br><em>worth your time.</em></h1>
+    <p class="page-intro">Today’s premieres, Hindi series to catch up on, and audience-favorite shows across Prime Video, Netflix, JioHotstar, and more.</p>
+    <div class="ott-tabs" aria-label="Popular OTT categories">
+      <button type="button" class="active" data-ott-filter="all">Top OTT</button>
+      <button type="button" data-ott-filter="english">English</button>
+      <button type="button" data-ott-filter="hindi">Hindi</button>
+      <button type="button" data-ott-filter="anime">Anime</button>
+    </div>
+  </section>
+  <section class="section">
+    <div class="section-head"><div><div class="eyebrow">POPULAR OTT</div><h2>Popular on streaming</h2></div></div>
+    <div class="media-grid" id="ottPopularGrid" aria-live="polite"><p class="loading-note">Loading top OTT titles…</p></div>
+  </section>
+</main>
 <footer><a class="brand" href="/"><img src="logo.jpeg" alt=""><span>WHAT'S ON<br><b>SCREEN</b></span></a><span class="footer-note">The week's watchlist.</span><span class="tmdb-attribution">This product uses the <a href="https://www.themoviedb.org/" target="_blank" rel="noopener noreferrer">TMDB API</a> but is not endorsed or certified by TMDB.</span></footer><script src="script.js"></script>
 </body></html>

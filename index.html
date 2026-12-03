@@ -5,9 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#111315">
   <meta name="description" content="Find your next Hindi movie with current posters, release details, streaming options, ratings, and community watch votes.">
-  <title>What's On Screen — Hindi films to watch</title>
+  <title>What's On Screen — Indian movies & shows</title>
   <link rel="preconnect" href="https://image.tmdb.org">
   <link rel="stylesheet" href="styles.css">
+  <script async src="https://www.googletagmanager.com/gtm.js?id=GTM-FVTT6CZ9"></script>
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag(){dataLayer.push(arguments);}
+    gtag('js', new Date());
+  </script>
 </head>
 <body>
   <header class="topbar">
@@ -18,7 +24,7 @@
     <nav aria-label="Main navigation">
       <a class="nav-active" href="/">Discover</a>
       <a href="/latest.html">New & Upcoming</a>
-      <a href="/trending.html">Popular</a>
+      <a href="/trending.html">Popular OTT</a>
       <a href="/collections.html">Collections</a>
       <a href="/reviews.html">Reviews</a>
     </nav>
@@ -32,18 +38,18 @@
         </form>
         <div class="search-results" id="searchResults" role="region" aria-label="Movie search results" aria-live="polite" hidden></div>
       </div>
-      <a class="join" href="/#community">Join the conversation</a>
+      <button class="join" type="button" id="watchlistButton">My picks <span id="watchlistCount"></span></button>
     </div>
   </header>
 
   <main>
     <section class="hero">
       <div class="hero-copy">
-        <div class="eyebrow"><span class="live-dot"></span> YOUR INDIAN SCREEN GUIDE</div>
-        <h1>Less scrolling.<br><em>Better watching.</em></h1>
-        <p>New releases, thoughtful context, and real audience signals to help you decide what deserves your evening.</p>
-        <a class="primary" href="#latest">Find something to watch <span>↘</span></a>
-        <div class="hero-proof"><span>Daily catalogue refresh</span><i></i><span>Hindi films, India first</span></div>
+        <div class="eyebrow"><span class="live-dot"></span> TODAY'S INDIAN SCREEN GUIDE</div>
+          <h1>Decide what to watch.<br><em>Tonight.</em></h1>
+          <p>Fresh releases, spoiler-free verdicts, and honest community picks across Indian cinema and OTT.</p>
+          <a class="primary" href="#latest">Find tonight's pick <span>↘</span></a>
+          <div class="hero-proof"><span>Updated this week</span><i></i><span>Films, series & OTT</span></div>
       </div>
       <div class="spotlight-wrap" id="spotlight">
         <div class="spotlight-loading">Loading today's picks…</div>
@@ -51,35 +57,64 @@
     </section>
 
     <section class="trust-strip" aria-label="How the guide works">
-      <div><b>01</b><span>Discover films & series</span></div>
-      <div><b>02</b><span>Get the context, not spoilers</span></div>
-      <div><b>03</b><span>See what viewers think</span></div>
+      <div><b>01</b><span>Browse fresh releases</span></div>
+      <div><b>02</b><span>Choose by mood</span></div>
+      <div><b>03</b><span>Trust honest community picks</span></div>
     </section>
 
     <section class="section" id="latest">
       <div class="section-head">
-        <div><div class="eyebrow">BROWSE BY CLASSIFICATION</div><h2>Hindi movies, sorted your way</h2></div>
-        <a class="view-all" href="/latest.html">All new releases ↗</a>
+        <div><div class="eyebrow">CURATED FOR TONIGHT</div><h2>What kind of evening is it?</h2></div>
+        <a class="view-all" href="/latest.html">New & upcoming ↗</a>
       </div>
       <div class="filters" id="catalogFilters" aria-label="Filter titles">
-        <button type="button" data-filter="all">All titles</button>
-        <button class="active" type="button" data-filter="new-hindi">Recent releases</button>
-        <button type="button" data-filter="popular-hindi">Popular</button>
-        <button type="button" data-filter="top-rated-hindi">Top rated</button>
-        <button type="button" data-filter="action-thriller">Action & thriller</button>
-        <button type="button" data-filter="drama-romance">Drama & romance</button>
-        <button type="button" data-filter="comedy-family">Comedy & family</button>
+        <button class="active" type="button" data-filter="all">For tonight</button>
+        <button type="button" data-filter="feel-good">Feel-good</button>
+        <button type="button" data-filter="dark">Dark & suspenseful</button>
+        <button type="button" data-filter="family">Family night</button>
       </div>
       <div class="media-grid" id="latestGrid" aria-live="polite"><p class="loading-note">Finding fresh titles…</p></div>
       <p class="empty-state" id="emptyState" hidden>No titles match those filters. Try another one.</p>
     </section>
 
+    <section class="section regional-section" id="regional-cinema">
+      <div class="section-head">
+        <div><div class="eyebrow">REGIONAL CINEMA · INDIA</div><h2>Tamil, Telugu, Malayalam & beyond</h2></div>
+        <a class="view-all" href="/collections.html#regional">Explore regional cinema ↗</a>
+      </div>
+      <div class="media-grid" id="regionalGrid" aria-live="polite"><p class="loading-note">Loading regional releases…</p></div>
+    </section>
+
+    <section class="dark-section" id="worldwide">
+      <div class="section-head">
+        <div><div class="eyebrow">WORLD CINEMA · NEW THIS WEEK</div><h2>What the world is watching</h2></div>
+        <a class="view-all" href="/latest.html#worldwide">Browse worldwide ↗</a>
+      </div>
+      <div class="media-grid" id="worldwideGrid" aria-live="polite"><p class="loading-note">Loading worldwide releases…</p></div>
+    </section>
+
+    <section class="section ott-section" id="ott">
+      <div class="section-head">
+        <div><div class="eyebrow">STREAMING NOW · INDIA</div><h2>Netflix, Prime Video & JioHotstar</h2></div>
+        <a class="view-all" href="/trending.html#ott">View OTT watchlist ↗</a>
+      </div>
+      <div class="media-grid" id="ottGrid" aria-live="polite"><p class="loading-note">Loading OTT releases…</p></div>
+    </section>
+
     <section class="dark-section" id="trending">
       <div class="section-head">
-        <div><div class="eyebrow">POPULAR HINDI MOVIES</div><h2>Getting attention</h2></div>
-        <a class="view-all" href="/trending.html">See popular Hindi films ↗</a>
+        <div><div class="eyebrow">TRENDING THIS WEEK / OTT</div><h2>The series everyone is starting</h2></div>
+        <a class="view-all" href="/trending.html">See web series ↗</a>
       </div>
       <div class="trend-grid" id="trendGrid" aria-live="polite"><p class="loading-note">Loading popular titles…</p></div>
+    </section>
+
+    <section class="section upcoming-section" id="big-upcoming">
+      <div class="section-head">
+        <div><div class="eyebrow">BIG-SCREEN CALENDAR</div><h2>Upcoming movies worth watching</h2></div>
+        <a class="view-all" href="/latest.html#regional">Regional & upcoming ↗</a>
+      </div>
+      <div class="media-grid" id="upcomingGrid" aria-live="polite"><p class="loading-note">Loading upcoming releases…</p></div>
     </section>
 
     <section class="editorial-band" id="community">
@@ -98,7 +133,7 @@
 
     <section class="section collection-section" id="collections">
       <div class="section-head">
-        <div><div class="eyebrow">RECENT, POPULAR, TOP-RATED</div><h2>Hindi film collections</h2></div>
+        <div><div class="eyebrow">RECENT, REGIONAL, BIG-SCREEN</div><h2>Indian cinema collections</h2></div>
         <a class="view-all" href="/collections.html">Browse collections ↗</a>
       </div>
       <div class="collection-grid" id="featuredCollections"><p class="loading-note">Loading Hindi collections…</p></div>

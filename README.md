@@ -1,6 +1,6 @@
 # WSMA
 
-A Hindi movie discovery and community recommendation site. It shows recent and popular Hindi films, TMDB artwork and metadata, locally generated editorial guidance, streaming availability, and community watch votes.
+A Hindi movie discovery and community recommendation site. It shows recent and popular Hindi films, TMDB artwork and metadata, streaming availability, and community watch votes. Supabase Auth provides accounts, private watchlists, and per-account community votes.
 
 The daily catalogue is split into six non-overlapping classifications: recent releases, popular films, highly rated films, action & thriller, drama & romance, and comedy & family. Popularity and ratings reflect TMDB data, not verified box-office performance.
 
@@ -8,20 +8,33 @@ The daily catalogue is split into six non-overlapping classifications: recent re
 
 - Node.js 18 or newer
 - A TMDB API key or API Read Access Token
+- A Supabase project for sign-in, personal watchlists, and account-based votes
 - Optional: Tavily API key for editorial research
 - Optional: Ollama with `qwen2.5:3b` for locally generated editorial notes
 
 ## Configure
 
-Copy `.env.example` to `.env` and add your server-side API credentials:
+Copy the variables from `.env.example` into `.env` and add your credentials:
 
 ```env
 TMDB_API_KEY=your_tmdb_api_key
 TAVILY_API_KEY=your_tavily_api_key
+SUPABASE_URL=https://your-project-id.supabase.co
+SUPABASE_ANON_KEY=your-supabase-publishable-or-anon-key
 QWEN_MODEL=qwen2.5:3b
 ```
 
-You can use `TMDB_ACCESS_TOKEN` instead of `TMDB_API_KEY`. Keep `.env` private; it is excluded from Git.
+You can use `TMDB_ACCESS_TOKEN` instead of `TMDB_API_KEY`. Supabase's publishable/anon key is intended for browser use; never put a `service_role` key in `.env.example`, frontend code, or a browser. Keep `.env` private; it is excluded from Git.
+
+## Set up Supabase
+
+1. Create a Supabase project and enable the Email provider under Authentication.
+2. In the Supabase SQL Editor, run [`supabase/schema.sql`](./supabase/schema.sql). It creates the watchlist/vote tables, row-level security policies, and safe vote-summary functions.
+3. Add the project URL and publishable/anon key to `.env` for local development. Set the same values as environment variables in your hosting provider for deployment.
+4. In Authentication URL settings, set your site URL and allow the local URL (`http://localhost:3000/**`) plus your production domain as redirect URLs.
+
+Users can create an account with an email and password. When email confirmation is enabled, they must confirm the email before signing in. Watchlist entries and votes are private to the signed-in user; only aggregate vote counts are exposed to visitors.
+The browser loads the Supabase JavaScript client from jsDelivr when Supabase is configured.
 
 ## Run locally
 

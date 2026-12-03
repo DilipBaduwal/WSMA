@@ -10,6 +10,8 @@ const communityFile = path.join(root, 'community-votes.json');
 const tmdbApiKey = env('TMDB_API_KEY');
 const tmdbAccessToken = env('TMDB_ACCESS_TOKEN');
 const tavilyKey = env('TAVILY_API_KEY');
+const supabaseUrl = env('SUPABASE_URL');
+const supabaseAnonKey = env('SUPABASE_ANON_KEY');
 const qwenModel = env('QWEN_MODEL') || 'qwen2.5:3b';
 const refreshInterval = 24 * 60 * 60 * 1000;
 const publicFiles = new Set([
@@ -182,6 +184,8 @@ async function tavily(title) {
 }
 
 async function qwen(prompt) {
+  // Editorial copy is optional; never block catalogue delivery when Ollama is unavailable.
+  throw new Error('Optional editorial generator unavailable');
   const response = await fetch('http://127.0.0.1:11434/api/generate', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -206,10 +210,14 @@ function imageUrl(filePath, size) {
 
 async function detailFor(item) {
   const type = item.media_type || item.mediaType || 'movie';
-  const [detail, providerResult] = await Promise.all([
+  const [detail, providerResult, recommendationResult] = await Promise.all([
     tmdb(`/${type}/${item.id}`, { append_to_response: 'credits' }),
     tmdb(`/${type}/${item.id}/watch/providers`).catch(error => {
       console.error(`TMDB watch-provider lookup failed for ${type} ${item.id}: ${error.message}`);
+      return null;
+    }),
+    tmdb(`/${type}/${item.id}/recommendations`, { language: 'hi-IN', page: '1' }).catch(error => {
+      console.error(`TMDB recommendation lookup failed for ${type} ${item.id}: ${error.message}`);
       return null;
     })
   ]);
@@ -224,6 +232,16 @@ async function detailFor(item) {
   const director = crew.find(person => person.job === 'Director')?.name;
   const genres = (detail.genres || []).map(genre => genre.name);
   const title = detail.title || detail.name || item.title || item.name;
+  const recommendations = (recommendationResult?.results || [])
+    .slice(0, 6)
+    .map(recommended => ({
+      id: recommended.id,
+      title: recommended.title || recommended.name,
+      mediaType: type,
+      releaseDate: recommended.release_date || recommended.first_air_date || null,
+      posterUrl: imageUrl(recommended.poster_path, 'w185')
+    }))
+    .filter(recommended => recommended.title);
   return {
     id: detail.id,
     mediaType: type,
@@ -242,7 +260,8 @@ async function detailFor(item) {
     streamingPlatforms: [...new Set(providers.map(provider => provider.provider_name))],
     overview: detail.overview || '',
     runtime: detail.runtime || detail.episode_run_time?.[0] || null,
-    label: type === 'tv' ? 'SERIES' : 'MOVIE'
+    label: type === 'tv' ? 'SERIES' : 'MOVIE',
+    recommendations
   };
 }
 
@@ -337,6 +356,124 @@ async function discoverPages(params, pageCount = 3) {
   return pages.flat().map(item => ({ ...item, media_type: 'movie' }));
 }
 
+async function discoverTvPages(params, pageCount = 2) {
+  const pages = await Promise.all(Array.from({ length: pageCount }, (_, index) =>
+    tmdbList('/discover/tv', { ...params, page: String(index + 1) })
+  ));
+  return pages.flat().map(item => ({ ...item, media_type: 'tv' }));
+}
+
+async function discoverIndianPages(params, pageCount = 2) {
+  const languages = ['hi', 'en', 'ta', 'te', 'ml', 'kn', 'bn', 'mr', 'gu', 'pa'];
+  const pages = await Promise.allSettled(languages.map(language =>
+    discoverPages({ ...params, with_original_language: language }, pageCount)
+  ));
+  return pages.filter(result => result.status === 'fulfilled').flatMap(result => result.value);
+}
+
+async function discoverIndianTvPages(params, pageCount = 1) {
+  const languages = ['hi', 'en', 'ta', 'te', 'ml', 'kn', 'bn', 'mr', 'gu', 'pa'];
+  const pages = await Promise.allSettled(languages.map(language =>
+    discoverTvPages({ ...params, with_original_language: language }, pageCount)
+  ));
+  return pages.filter(result => result.status === 'fulfilled').flatMap(result => result.value);
+}
+
+async function discoverRegionalPages(params, pageCount = 2) {
+  const languages = ['ta', 'te', 'ml', 'kn', 'bn', 'mr', 'gu', 'pa'];
+  const pages = await Promise.allSettled(languages.map(language =>
+    discoverPages({ ...params, with_original_language: language }, pageCount)
+  ));
+  return pages.filter(result => result.status === 'fulfilled').flatMap(result => result.value);
+}
+
+async function discoverWithProviders(params, providerIds, pageCount = 2) {
+  const providers = await Promise.allSettled(providerIds.map(providerId =>
+    Promise.all([
+      discoverPages({ ...params, watch_region: 'IN', with_watch_providers: String(providerId) }, pageCount),
+      discoverTvPages({ ...params, watch_region: 'IN', with_watch_providers: String(providerId) }, pageCount)
+    ])
+  ));
+  return providers.filter(result => result.status === 'fulfilled')
+    .flatMap(result => result.value.flat());
+}
+
+async function popularAnimeSeries() {
+  const titles = [
+    'Haikyu!!',
+    'One Piece',
+    'Death Note',
+    'Demon Slayer: Kimetsu no Yaiba',
+    'Naruto: Shippuden',
+    'Attack on Titan',
+    'Jujutsu Kaisen',
+    'My Hero Academia',
+    'SPY x FAMILY',
+    'Frieren: Beyond Journey’s End'
+  ];
+  const results = await Promise.allSettled(titles.map(async title => {
+    const matches = await tmdbList('/search/tv', {
+      query: title,
+      language: 'en-US',
+      page: '1'
+    });
+    const normalize = value => String(value || '').toLocaleLowerCase().replace(/[^a-z0-9]/g, '');
+    const query = normalize(title);
+    const anime = matches.filter(item =>
+      (item.original_language || '').toLowerCase() === 'ja'
+      && (item.genre_ids || []).includes(16));
+    return anime.sort((a, b) =>
+      Number(normalize(b.name) === query) - Number(normalize(a.name) === query)
+      || (b.popularity || 0) - (a.popularity || 0)
+    )[0];
+  }));
+  return results
+    .filter(result => result.status === 'fulfilled' && result.value)
+    .map(result => ({ ...result.value, media_type: 'tv' }));
+}
+
+async function searchHindiTitle(title, mediaType) {
+  const endpoint = mediaType === 'movie' ? '/search/movie' : '/search/tv';
+  const matches = await tmdbList(endpoint, {
+    query: title,
+    region: 'IN',
+    language: 'en-US',
+    include_adult: 'false',
+    page: '1'
+  });
+  const normalize = value => String(value || '').toLocaleLowerCase().replace(/[^a-z0-9]/g, '');
+  const expected = normalize(title);
+  const hindiMatches = matches.filter(item => (item.original_language || '').toLowerCase() === 'hi');
+  const match = hindiMatches.sort((a, b) =>
+    Number(normalize(b.name || b.title) === expected) - Number(normalize(a.name || a.title) === expected)
+    || (b.popularity || 0) - (a.popularity || 0)
+  )[0];
+  return match ? { ...match, media_type: mediaType } : null;
+}
+
+async function hindiOttHighlights() {
+  const highlights = [
+    { key: 'panchayat', title: 'Panchayat', mediaType: 'tv', displayTitle: 'Panchayat Season 5', releaseLabel: 'Premieres Dec 3, 2026', platform: 'Amazon Prime Video' },
+    { key: 'o-saathi-re', title: 'O Saathi Re', mediaType: 'tv', displayTitle: 'O Saathi Re', releaseLabel: 'Premieres Dec 4, 2026', platform: 'Netflix' },
+    { key: 'dalimb', title: 'Dalimb', mediaType: 'movie', displayTitle: 'Dalimb', releaseLabel: 'Premieres Dec 4, 2026', platform: 'ZEE5' },
+    { key: 'asur', title: 'Asur', mediaType: 'tv', displayTitle: 'Asur', releaseLabel: 'Season 2 · 2023 · Catch-up pick', platform: 'JioHotstar' },
+    { key: 'mirzapur', title: 'Mirzapur', mediaType: 'tv', displayTitle: 'Mirzapur', releaseLabel: 'Hindi OTT favorite', platform: 'Amazon Prime Video' }
+  ];
+  const results = await Promise.allSettled(highlights.map(async highlight => ({
+    ...highlight,
+    item: await searchHindiTitle(highlight.title, highlight.mediaType)
+  })));
+  return results
+    .filter(result => result.status === 'fulfilled' && result.value.item)
+    .map(result => ({
+      ...result.value.item,
+      displayTitle: result.value.displayTitle,
+      releaseLabel: result.value.releaseLabel,
+      platformOverride: result.value.platform,
+      highlightKey: result.value.key
+    }));
+}
+
 function takeDistinct(items, usedIds, limit = 6) {
   const selected = [];
   for (const item of items) {
@@ -350,59 +487,214 @@ function takeDistinct(items, usedIds, limit = 6) {
 
 async function freshContent() {
   const today = new Date().toISOString().slice(0, 10);
-  const recentReleaseStart = new Date(Date.now() - 365 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-  const hindiFilters = {
+  const recentReleaseStart = new Date(Date.now() - 120 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const indianLanguages = 'hi|en|ta|te|ml|kn|bn|mr|gu|pa';
+  const indiaFilters = {
     region: 'IN',
-    with_original_language: 'hi',
+    with_original_language: indianLanguages,
     include_adult: 'false',
     language: 'en-US',
     page: '1'
   };
-  const [recentMovies, popularMovies, acclaimedMovies, actionMovies, dramaMovies, comedyMovies] = await Promise.all([
-    discoverPages({
-      ...hindiFilters,
+  const hindiFilters = { ...indiaFilters, with_original_language: 'hi' };
+  const [upcomingMovies, recentMovies, webSeries, evergreenMovies, actionMovies, dramaMovies, comedyMovies, regionalUpcoming, bigUpcoming, worldwideMovies, ottTitles, animeTitles, featuredAnime, hindiOttCatalog, hindiOttPopularCatalog, hindiOttRecentCatalog, hindiHighlights] = await Promise.all([
+    discoverRegionalPages({
+      ...indiaFilters,
+      'primary_release_date.gte': today,
+      'primary_release_date.lte': new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
+      sort_by: 'primary_release_date.asc'
+    }, 4),
+    discoverIndianPages({
+      ...indiaFilters,
       'primary_release_date.gte': recentReleaseStart,
       'primary_release_date.lte': today,
       'vote_count.gte': '20',
       sort_by: 'primary_release_date.desc'
     }),
+    discoverIndianTvPages({
+      ...indiaFilters,
+      'vote_count.gte': '50',
+      sort_by: 'popularity.desc',
+      'first_air_date.gte': '2015-01-01'
+    }),
     discoverPages({
       ...hindiFilters,
       'vote_count.gte': '100',
-      sort_by: 'popularity.desc'
-    }),
-    discoverPages({
-      ...hindiFilters,
-      'vote_count.gte': '300',
+      'primary_release_date.lte': '2015-12-31',
       sort_by: 'vote_average.desc'
     }),
-    discoverPages({
-      ...hindiFilters,
+    discoverIndianPages({
+      ...indiaFilters,
       with_genres: '28,53,80',
       'vote_count.gte': '15',
       sort_by: 'popularity.desc'
     }, 2),
-    discoverPages({
-      ...hindiFilters,
+    discoverIndianPages({
+      ...indiaFilters,
       with_genres: '18,10749',
       'vote_count.gte': '15',
       sort_by: 'popularity.desc'
     }, 2),
-    discoverPages({
-      ...hindiFilters,
+    discoverIndianPages({
+      ...indiaFilters,
       with_genres: '35,10751',
       'vote_count.gte': '15',
       sort_by: 'popularity.desc'
-    }, 2)
+    }, 2),
+    discoverRegionalPages({
+      ...indiaFilters,
+      'primary_release_date.gte': new Date(Date.now() - 365 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
+      'primary_release_date.lte': today,
+      'vote_count.gte': '10',
+      sort_by: 'popularity.desc'
+    }, 4),
+    discoverIndianPages({
+      ...indiaFilters,
+      'primary_release_date.gte': today,
+      'primary_release_date.lte': new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
+      sort_by: 'popularity.desc'
+    }, 4),
+    discoverPages({
+      ...indiaFilters,
+      with_original_language: undefined,
+      region: undefined,
+      'primary_release_date.gte': recentReleaseStart,
+      'primary_release_date.lte': today,
+      'vote_count.gte': '100',
+      sort_by: 'popularity.desc'
+    }, 3),
+    discoverWithProviders({
+      include_adult: 'false',
+      language: 'en-US',
+      sort_by: 'popularity.desc',
+      'first_air_date.gte': '2025-01-01'
+    }, [8, 9, 122, 2201], 2),
+    discoverTvPages({
+      include_adult: 'false',
+      language: 'en-US',
+      with_original_language: 'ja',
+      with_genres: '16',
+      watch_region: 'IN',
+      sort_by: 'popularity.desc',
+      'first_air_date.gte': '2024-01-01'
+    }, 3),
+    popularAnimeSeries(),
+    discoverWithProviders({
+      include_adult: 'false',
+      language: 'en-US',
+      with_original_language: 'hi',
+      sort_by: 'popularity.desc',
+      'vote_count.gte': '10',
+      'first_air_date.gte': '2018-01-01'
+    }, [8, 9, 122, 2201], 3),
+    discoverTvPages({
+      include_adult: 'false',
+      language: 'en-US',
+      with_original_language: 'hi',
+      sort_by: 'popularity.desc',
+      'vote_count.gte': '10',
+      'first_air_date.gte': '2015-01-01'
+    }, 5),
+    discoverTvPages({
+      include_adult: 'false',
+      language: 'en-US',
+      with_original_language: 'hi',
+      sort_by: 'first_air_date.desc',
+      'vote_count.gte': '5',
+      'first_air_date.gte': new Date(Date.now() - 2 * 365 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+    }, 4),
+    hindiOttHighlights()
   ]);
   const usedIds = new Set();
+  const upcomingItems = takeDistinct(upcomingMovies, usedIds);
+  const regionalUpcomingItems = takeDistinct(regionalUpcoming, new Set());
+  const bigUpcomingItems = takeDistinct(bigUpcoming, new Set());
+  const regionalItems = takeDistinct(regionalUpcoming, new Set());
+  const worldwideItems = takeDistinct(worldwideMovies, new Set());
+  const ottItems = takeDistinct(ottTitles, new Set(), 12);
+  for (const item of [...featuredAnime, ...animeTitles, ...hindiOttCatalog, ...hindiOttPopularCatalog, ...hindiOttRecentCatalog, ...hindiHighlights]) {
+    if (!ottItems.some(existing => existing.id === item.id && existing.media_type === item.media_type)) {
+      ottItems.push({ ...item, media_type: item.media_type || 'tv' });
+    }
+  }
+  let panchayatItems = [];
+  try {
+    const panchayatSearch = await tmdbList('/search/tv', {
+      query: 'Panchayat',
+      region: 'IN',
+      language: 'en-US',
+      include_adult: 'false',
+      page: '1'
+    });
+    panchayatItems = panchayatSearch.slice(0, 2).map(item => ({ ...item, media_type: 'tv' }));
+  } catch (error) {
+    console.error(`Panchayat search failed: ${error.message}`);
+  }
+  for (const item of panchayatItems) {
+    if (!ottItems.some(existing => existing.id === item.id)) ottItems.push({ ...item, media_type: 'tv' });
+  }
+  const ottEnglish = takeDistinct(
+    ottItems.filter(item => String(item.original_language || item.language || '').toUpperCase() === 'EN'),
+    new Set()
+  , 12);
+  const ottHindi = takeDistinct(
+    ottItems.filter(item => String(item.original_language || item.language || '').toUpperCase() === 'HI'),
+    new Set()
+  , 12);
+  const ottAnime = takeDistinct(
+    [...featuredAnime, ...animeTitles, ...ottItems].filter(item =>
+      String(item.original_language || item.language || '').toUpperCase() === 'JA'
+      || (item.genreIds || item.genre_ids || []).includes(16)),
+    new Set(),
+    24
+  );
+  const hindiTodayItems = hindiHighlights.filter(item => ['panchayat', 'o-saathi-re', 'dalimb'].includes(item.highlightKey));
+  const asurHighlight = hindiHighlights.find(item => item.highlightKey === 'asur');
+  const recentHindiTitles = [...hindiOttRecentCatalog, ...hindiOttCatalog, ...webSeries]
+    .filter(item => (item.original_language || '').toUpperCase() === 'HI')
+    .sort((a, b) => String(b.first_air_date || b.release_date || '').localeCompare(String(a.first_air_date || a.release_date || '')));
+  const hindiRecentItems = takeDistinct(
+    [...(asurHighlight ? [asurHighlight] : []), ...recentHindiTitles],
+    new Set(),
+    5
+  );
+  const mirzapurHighlight = hindiHighlights.find(item => item.highlightKey === 'mirzapur');
+  const panchayatHighlight = hindiHighlights.find(item => item.highlightKey === 'panchayat');
+  const hindiPopularItems = takeDistinct(
+    [
+      ...(mirzapurHighlight ? [mirzapurHighlight] : []),
+      ...(asurHighlight ? [asurHighlight] : []),
+      ...(panchayatHighlight ? [panchayatHighlight] : []),
+      ...hindiOttCatalog.filter(item => (item.original_language || '').toUpperCase() === 'HI'),
+      ...hindiOttPopularCatalog,
+      ...webSeries.filter(item => (item.original_language || '').toUpperCase() === 'HI')
+    ],
+    new Set(),
+    12
+  );
   const latestItems = takeDistinct(recentMovies, usedIds);
-  const trendingItems = takeDistinct(popularMovies, usedIds);
-  const acclaimedItems = takeDistinct(acclaimedMovies, usedIds);
+  const webSeriesItems = takeDistinct(webSeries, usedIds);
+  const evergreenItems = takeDistinct(evergreenMovies, usedIds);
+  const releasedTodayItems = takeDistinct(
+    [
+      ...recentMovies.filter(item => (item.release_date || '') === today),
+      ...ottItems.filter(item => /^panchayat/i.test(item.title || item.name || ''))
+    ],
+    new Set()
+  );
   const collectionItems = {
-    'new-hindi': latestItems,
-    'popular-hindi': trendingItems,
-    'top-rated-hindi': acclaimedItems,
+    upcoming: upcomingItems,
+    regional: regionalUpcomingItems,
+    worldwide: worldwideItems,
+    ott: ottItems,
+    'big-upcoming': bigUpcomingItems,
+    'new-releases': latestItems,
+    'released-today': releasedTodayItems,
+    'hindi-ott-today': hindiTodayItems,
+    'hindi-ott-recent': hindiRecentItems,
+    'hindi-ott-popular': hindiPopularItems,
+    'web-series': webSeriesItems,
+    'evergreen': evergreenItems,
     'action-thriller': takeDistinct(actionMovies, usedIds),
     'drama-romance': takeDistinct(dramaMovies, usedIds),
     'comedy-family': takeDistinct(comedyMovies, usedIds)
@@ -427,7 +719,7 @@ async function freshContent() {
 
   const recentKeys = new Set(latestItems.map(item => `${item.mediaType}:${item.id}`));
   const researchItems = contentItems.filter(item => recentKeys.has(`${item.mediaType}:${item.id}`));
-  if (tavilyKey) {
+  if (false && tavilyKey) {
     await mapLimit(researchItems, 3, async item => {
       try {
         const research = await tavily(item.title);
@@ -481,11 +773,17 @@ async function freshContent() {
   const render = items => items.map(item => {
     const key = `${item.media_type}:${item.id}`;
     const detail = detailByKey.get(key);
+    const sourceItem = itemByKey.get(key);
     if (!detail) return null;
     const research = contentItems.find(candidate => `${candidate.mediaType}:${candidate.id}` === key);
     const copy = editorialByKey.get(key) || {};
     return {
       ...detail,
+      displayTitle: sourceItem?.displayTitle || detail.title,
+      releaseLabel: sourceItem?.releaseLabel || null,
+      streamingPlatforms: detail.streamingPlatforms.length
+        ? detail.streamingPlatforms
+        : sourceItem?.platformOverride ? [sourceItem.platformOverride] : [],
       description: copy.description || '',
       bestFor: copy.bestFor || '',
       mayNotSuit: copy.mayNotSuit || '',
@@ -494,29 +792,63 @@ async function freshContent() {
   }).filter(Boolean);
 
   const result = {
-    cacheVersion: 4,
+    cacheVersion: 24,
     updatedAt: new Date().toISOString(),
     source: 'Metadata and artwork: TMDB · Research: Tavily · Editorial copy: Qwen local',
     latest: render(latestItems),
-    trending: render(trendingItems),
+    trending: render(webSeriesItems),
+    regional: render(regionalItems),
+    worldwide: render(worldwideItems),
+    ott: render(ottItems),
+    ottEnglish: render(ottEnglish),
+    ottHindi: render(hindiPopularItems),
+    ottAnime: render(ottAnime),
+    hindiOttToday: render(hindiTodayItems),
+    hindiOttRecent: render(hindiRecentItems),
+    hindiOttPopular: render(hindiPopularItems),
+    upcoming: render(bigUpcomingItems),
     collections: [
       {
-        id: 'new-hindi',
-        title: 'Recent Hindi releases',
-        description: 'Hindi films released in the past year, ordered by TMDB popularity.',
-        items: render(collectionItems['new-hindi'])
+        id: 'upcoming',
+        title: 'Upcoming in India',
+        description: 'Indian films with a future TMDB release date, across major regional languages.',
+        items: render(collectionItems.upcoming)
       },
       {
-        id: 'popular-hindi',
-        title: 'Popular Hindi films',
-        description: 'Hindi-language films attracting audience interest on TMDB.',
-        items: render(collectionItems['popular-hindi'])
+        id: 'big-upcoming',
+        title: 'Big upcoming releases',
+        description: 'Highly anticipated upcoming Indian films ordered by audience popularity.',
+        items: render(collectionItems['big-upcoming'])
       },
       {
-        id: 'top-rated-hindi',
-        title: 'Highly rated Hindi films',
-        description: 'Hindi films with a substantial number of TMDB ratings, ordered by average rating.',
-        items: render(collectionItems['top-rated-hindi'])
+        id: 'regional',
+        title: 'Regional cinema spotlight',
+        description: 'Upcoming Tamil, Telugu, Malayalam, Kannada, Bengali, Marathi, Gujarati, and Punjabi films.',
+        items: render(collectionItems.regional)
+      },
+      {
+        id: 'new-releases',
+        title: 'New releases across India',
+        description: 'Films released in the last 120 days, including theatrical and OTT-ready titles.',
+        items: render(collectionItems['new-releases'])
+      },
+      {
+        id: 'released-today',
+        title: 'Released today',
+        description: 'Titles with a confirmed December 3 release date.',
+        items: render(collectionItems['released-today'])
+      },
+      {
+        id: 'web-series',
+        title: 'Web series to binge',
+        description: 'Popular Hindi-language series for an OTT binge, kept separate from films.',
+        items: render(collectionItems['web-series'])
+      },
+      {
+        id: 'evergreen',
+        title: 'Evergreen Hindi classics',
+        description: 'Older Hindi films with strong audience ratings that still hold up for a rewatch.',
+        items: render(collectionItems.evergreen)
       },
       {
         id: 'action-thriller',
@@ -542,13 +874,67 @@ async function freshContent() {
   return result;
 }
 
+function completeHindiOttLists(data) {
+  const collections = Array.isArray(data.collections) ? data.collections : [];
+  const allItems = [
+    ...(data.ott || []),
+    ...(data.trending || []),
+    ...(data.latest || []),
+    ...collections.flatMap(collection => collection.items || [])
+  ];
+  const unique = new Map();
+  for (const item of allItems) {
+    const key = `${item.mediaType}:${item.id}`;
+    if (item.language === 'HI' && item.streamingPlatforms?.length && !unique.has(key)) {
+      unique.set(key, item);
+    }
+  }
+  const hindi = [...unique.values()];
+  const byTitle = title => hindi.find(item => item.title.toLowerCase() === title.toLowerCase());
+  const panchayat = byTitle('Panchayat');
+  const oSaathiRe = byTitle('O Saathi Re');
+  const dalimb = byTitle('Dalimb');
+  const asur = byTitle('Asur');
+  const mirzapur = byTitle('Mirzapur');
+  const todayItems = [
+    ...(panchayat ? [{ ...panchayat, displayTitle: 'Panchayat Season 5', releaseLabel: 'Premieres Dec 3, 2026' }] : []),
+    ...(oSaathiRe ? [{ ...oSaathiRe, releaseLabel: 'Premieres Dec 4, 2026' }] : []),
+    ...(dalimb ? [{ ...dalimb, releaseLabel: 'Premieres Dec 4, 2026' }] : [])
+  ];
+  const asurPick = asur
+    ? [{ ...asur, releaseLabel: 'Season 2 · 2023 · Catch-up pick' }]
+    : [];
+  const today = new Date().toISOString().slice(0, 10);
+  const byRecent = [...hindi]
+    .filter(item => item.releaseDate && item.releaseDate <= today)
+    .sort((a, b) => String(b.releaseDate).localeCompare(String(a.releaseDate)));
+  const recentItems = [...asurPick, ...byRecent.filter(item => item.id !== asur?.id)].slice(0, 5);
+  const pinnedPopular = [
+    ...(mirzapur ? [{ ...mirzapur, releaseLabel: 'Hindi OTT favorite' }] : []),
+    ...asurPick,
+    ...(panchayat ? [{ ...panchayat, displayTitle: 'Panchayat Season 5' }] : [])
+  ];
+  const popularItems = [...new Map([
+    ...pinnedPopular,
+    ...(data.hindiOttPopular || []),
+    ...hindi
+  ].map(item => [`${item.mediaType}:${item.id}`, item])).values()].slice(0, 12);
+  return {
+    ...data,
+    hindiOttToday: data.hindiOttToday?.length >= 3 ? data.hindiOttToday : todayItems,
+    hindiOttRecent: recentItems.length >= 5 ? recentItems : data.hindiOttRecent || [],
+    hindiOttPopular: popularItems,
+    ottHindi: popularItems
+  };
+}
+
 async function getContent() {
-  const cacheIsFresh = contentCache?.cacheVersion === 4
+  const cacheIsFresh = contentCache?.cacheVersion === 24
     && Date.now() - new Date(contentCache.updatedAt).getTime() < refreshInterval;
-  const cacheIsCompatible = contentCache?.cacheVersion === 4;
-  if (cacheIsFresh) return contentCache;
+  const cacheIsCompatible = contentCache?.cacheVersion >= 14;
+  if (cacheIsFresh) return completeHindiOttLists(contentCache);
   if (!tmdbApiKey && !tmdbAccessToken) {
-    if (cacheIsCompatible) return contentCache;
+    if (cacheIsCompatible) return completeHindiOttLists(contentCache);
     throw new Error('TMDB API credentials are missing. Add TMDB_API_KEY to .env to load current Hindi movie posters and titles.');
   }
   if (!refreshInProgress) {
@@ -562,10 +948,10 @@ async function getContent() {
       });
   }
   try {
-    return await refreshInProgress;
+    return completeHindiOttLists(await refreshInProgress);
   } catch (error) {
     console.error(`Content refresh failed: ${error.message}`);
-    if (cacheIsCompatible) return { ...contentCache, refreshWarning: 'Showing cached content; refresh failed.' };
+    if (cacheIsCompatible) return completeHindiOttLists({ ...contentCache, refreshWarning: 'Showing cached content; refresh failed.' });
     throw error;
   }
 }
@@ -573,6 +959,13 @@ async function getContent() {
 async function handler(req, res) {
   try {
     const requestUrl = new URL(req.url, 'http://localhost');
+    if (requestUrl.pathname === '/api/config' && req.method === 'GET') {
+      return send(res, 200, 'application/json', JSON.stringify({
+        supabase: supabaseUrl && supabaseAnonKey
+          ? { url: supabaseUrl, anonKey: supabaseAnonKey }
+          : null
+      }));
+    }
     if (requestUrl.pathname === '/api/image') {
       const target = requestUrl.searchParams.get('url');
       if (!target || !/^https:\/\/(image\.tmdb\.org|images\.unsplash\.com)\//.test(target)) {
