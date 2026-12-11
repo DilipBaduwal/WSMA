@@ -14,6 +14,7 @@ const supabaseUrl = env('SUPABASE_URL');
 const supabaseAnonKey = env('SUPABASE_ANON_KEY');
 const qwenModel = env('QWEN_MODEL') || 'qwen2.5:3b';
 const refreshInterval = 24 * 60 * 60 * 1000;
+const tmdbRequestInterval = 40;
 const publicFiles = new Set([
   'index.html', 'latest.html', 'trending.html', 'collections.html',
   'reviews.html', 'styles.css', 'script.js', 'logo.jpeg'
@@ -36,11 +37,13 @@ let db = readJson(store, { totalVisits: 0, ips: [] });
 let contentCache = readJson(cacheFile, null);
 let community = readJson(communityFile, {});
 let refreshInProgress;
+let tmdbRequestQueue = Promise.resolve();
+let nextTmdbRequestAt = 0;
 const verifiedSearchTitles = new Map();
 const searchTitleLifetime = 24 * 60 * 60 * 1000;
 
-function send(res, status, type, data) {
-  res.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store' });
+function send(res, status, type, data, cacheControl = 'no-store') {
+  res.writeHead(status, { 'Content-Type': type, 'Cache-Control': cacheControl });
   res.end(data);
 }
 
@@ -112,6 +115,34 @@ function readRequestBody(req, maxBytes = 4096) {
   });
 }
 
+async function waitForTmdbRequestSlot() {
+  let release;
+  const previous = tmdbRequestQueue;
+  tmdbRequestQueue = new Promise(resolve => {
+    release = resolve;
+  });
+  await previous;
+  try {
+    const delay = Math.max(0, nextTmdbRequestAt - Date.now());
+    if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+    nextTmdbRequestAt = Date.now() + tmdbRequestInterval;
+  } finally {
+    release();
+  }
+}
+
+function tmdbRetryDelay(response, attempt) {
+  const retryAfter = response.headers.get('retry-after');
+  if (retryAfter) {
+    const seconds = Number(retryAfter);
+    const retryAt = Number.isFinite(seconds)
+      ? Date.now() + seconds * 1000
+      : Date.parse(retryAfter);
+    if (Number.isFinite(retryAt)) return Math.max(0, retryAt - Date.now());
+  }
+  return Math.min(8000, 1000 * (2 ** attempt));
+}
+
 async function tmdb(endpoint, params = {}) {
   if (!tmdbAccessToken && !tmdbApiKey) {
     throw new Error('TMDB_API_KEY or TMDB_ACCESS_TOKEN must be configured');
@@ -123,7 +154,9 @@ async function tmdb(endpoint, params = {}) {
   }
   let lastError;
   for (let attempt = 0; attempt < 3; attempt++) {
+    let retryDelay = 0;
     try {
+      await waitForTmdbRequestSlot();
       const response = await fetch(url, {
         headers: tmdbAccessToken ? { Authorization: `Bearer ${tmdbAccessToken}` } : {}
       });
@@ -131,13 +164,16 @@ async function tmdb(endpoint, params = {}) {
       if (response.status < 500 && response.status !== 429) {
         throw new Error(`TMDB request failed (${response.status})`);
       }
+      retryDelay = tmdbRetryDelay(response, attempt);
       lastError = new Error(`TMDB request failed (${response.status})`);
       await response.body?.cancel();
     } catch (error) {
       lastError = error;
       if (/TMDB request failed \((?!429|5\d\d)/.test(error.message)) throw error;
     }
-    if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 300 * (attempt + 1)));
+    if (attempt < 2) {
+      await new Promise(resolve => setTimeout(resolve, retryDelay || Math.min(8000, 1000 * (2 ** attempt))));
+    }
   }
   throw lastError || new Error('TMDB request failed after retries');
 }
@@ -1034,7 +1070,13 @@ async function handler(req, res) {
     }
     if (requestUrl.pathname === '/api/content') {
       const data = await getContent();
-      return send(res, 200, 'application/json', JSON.stringify(data));
+      return send(
+        res,
+        200,
+        'application/json',
+        JSON.stringify(data),
+        'public, max-age=0, s-maxage=86400, stale-while-revalidate=3600'
+      );
     }
     if (requestUrl.pathname === '/api/search' && req.method === 'GET') {
       const query = (requestUrl.searchParams.get('query') || '').trim();
