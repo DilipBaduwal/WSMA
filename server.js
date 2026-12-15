@@ -487,8 +487,25 @@ async function searchHindiTitle(title, mediaType) {
   return match ? { ...match, media_type: mediaType } : null;
 }
 
+async function searchMovieTitle(title) {
+  const matches = await tmdbList('/search/movie', {
+    query: title,
+    language: 'en-US',
+    include_adult: 'false',
+    page: '1'
+  });
+  const normalize = value => String(value || '').toLocaleLowerCase().replace(/[^a-z0-9]/g, '');
+  const expected = normalize(title);
+  const match = matches.sort((a, b) =>
+    Number(normalize(b.title) === expected) - Number(normalize(a.title) === expected)
+    || (b.popularity || 0) - (a.popularity || 0)
+  )[0];
+  return match ? { ...match, media_type: 'movie' } : null;
+}
+
 async function hindiOttHighlights() {
   const highlights = [
+    { key: 'avengers-doomsday', title: 'Avengers: Doomsday', mediaType: 'movie', displayTitle: 'Avengers: Doomsday', releaseDate: '2026-12-17', releaseLabel: 'Releasing Dec 17, 2026', platform: 'Theatrical' },
     { key: 'panchayat', title: 'Panchayat', mediaType: 'tv', displayTitle: 'Panchayat Season 5', releaseLabel: 'Premieres Dec 3, 2026', platform: 'Amazon Prime Video' },
     { key: 'o-saathi-re', title: 'O Saathi Re', mediaType: 'tv', displayTitle: 'O Saathi Re', releaseLabel: 'Premieres Dec 4, 2026', platform: 'Netflix' },
     { key: 'dalimb', title: 'Dalimb', mediaType: 'movie', displayTitle: 'Dalimb', releaseLabel: 'Premieres Dec 4, 2026', platform: 'ZEE5' },
@@ -497,7 +514,9 @@ async function hindiOttHighlights() {
   ];
   const results = await Promise.allSettled(highlights.map(async highlight => ({
     ...highlight,
-    item: await searchHindiTitle(highlight.title, highlight.mediaType)
+    item: highlight.mediaType === 'movie'
+      ? await searchMovieTitle(highlight.title)
+      : await searchHindiTitle(highlight.title, highlight.mediaType)
   })));
   return results
     .filter(result => result.status === 'fulfilled' && result.value.item)
@@ -684,7 +703,7 @@ async function freshContent() {
     new Set(),
     24
   );
-  const hindiTodayItems = hindiHighlights.filter(item => ['panchayat', 'o-saathi-re', 'dalimb'].includes(item.highlightKey));
+  const hindiTodayItems = hindiHighlights.filter(item => ['avengers-doomsday', 'o-saathi-re', 'dalimb'].includes(item.highlightKey));
   const asurHighlight = hindiHighlights.find(item => item.highlightKey === 'asur');
   const recentHindiTitles = [...hindiOttRecentCatalog, ...hindiOttCatalog, ...webSeries]
     .filter(item => (item.original_language || '').toUpperCase() === 'HI')
@@ -714,7 +733,8 @@ async function freshContent() {
   const releasedTodayItems = takeDistinct(
     [
       ...recentMovies.filter(item => (item.release_date || '') === today),
-      ...ottItems.filter(item => /^panchayat/i.test(item.title || item.name || ''))
+      ...ottItems.filter(item => /^avengers:\s*doomsday$/i.test(item.title || item.name || '')
+        || /^panchayat/i.test(item.title || item.name || ''))
     ],
     new Set()
   );
@@ -741,7 +761,7 @@ async function freshContent() {
     itemByKey.set(`${item.media_type}:${item.id}`, item);
   }
 
-  const details = (await mapLimit([...itemByKey.values()], 2, async item => {
+  const details = (await mapLimit([...itemByKey.values()], 4, async item => {
     try {
       return await detailFor(item);
     } catch (error) {
@@ -816,6 +836,9 @@ async function freshContent() {
     return {
       ...detail,
       displayTitle: sourceItem?.displayTitle || detail.title,
+      releaseDate: /^avengers:\s*doomsday$/i.test(detail.title)
+        ? '2026-12-17'
+        : sourceItem?.releaseDate || detail.releaseDate,
       releaseLabel: sourceItem?.releaseLabel || null,
       streamingPlatforms: detail.streamingPlatforms.length
         ? detail.streamingPlatforms
@@ -828,7 +851,7 @@ async function freshContent() {
   }).filter(Boolean);
 
   const result = {
-    cacheVersion: 24,
+    cacheVersion: 27,
     updatedAt: new Date().toISOString(),
     source: 'Metadata and artwork: TMDB · Research: Tavily · Editorial copy: Qwen local',
     latest: render(latestItems),
@@ -911,6 +934,9 @@ async function freshContent() {
 }
 
 function completeHindiOttLists(data) {
+  const withAvengersReleaseDate = item => /^avengers:\s*doomsday$/i.test(item.title || '')
+    ? { ...item, releaseDate: '2026-12-17' }
+    : item;
   const collections = Array.isArray(data.collections) ? data.collections : [];
   const allItems = [
     ...(data.ott || []),
@@ -928,11 +954,18 @@ function completeHindiOttLists(data) {
   const hindi = [...unique.values()];
   const byTitle = title => hindi.find(item => item.title.toLowerCase() === title.toLowerCase());
   const panchayat = byTitle('Panchayat');
+  const avengersDoomsday = allItems.find(item => item.title?.toLowerCase() === 'avengers: doomsday');
   const oSaathiRe = byTitle('O Saathi Re');
   const dalimb = byTitle('Dalimb');
   const asur = byTitle('Asur');
   const mirzapur = byTitle('Mirzapur');
   const todayItems = [
+    ...(avengersDoomsday ? [{
+      ...avengersDoomsday,
+      displayTitle: 'Avengers: Doomsday',
+      releaseDate: '2026-12-17',
+      releaseLabel: 'Releasing Dec 17, 2026'
+    }] : []),
     ...(panchayat ? [{ ...panchayat, displayTitle: 'Panchayat Season 5', releaseLabel: 'Premieres Dec 3, 2026' }] : []),
     ...(oSaathiRe ? [{ ...oSaathiRe, releaseLabel: 'Premieres Dec 4, 2026' }] : []),
     ...(dalimb ? [{ ...dalimb, releaseLabel: 'Premieres Dec 4, 2026' }] : [])
@@ -957,15 +990,22 @@ function completeHindiOttLists(data) {
   ].map(item => [`${item.mediaType}:${item.id}`, item])).values()].slice(0, 12);
   return {
     ...data,
-    hindiOttToday: data.hindiOttToday?.length >= 3 ? data.hindiOttToday : todayItems,
-    hindiOttRecent: recentItems.length >= 5 ? recentItems : data.hindiOttRecent || [],
-    hindiOttPopular: popularItems,
-    ottHindi: popularItems
+    latest: (data.latest || []).map(withAvengersReleaseDate),
+    trending: (data.trending || []).map(withAvengersReleaseDate),
+    ott: (data.ott || []).map(withAvengersReleaseDate),
+    hindiOttToday: (data.hindiOttToday?.length >= 3 ? data.hindiOttToday : todayItems).map(withAvengersReleaseDate),
+    hindiOttRecent: (recentItems.length >= 5 ? recentItems : data.hindiOttRecent || []).map(withAvengersReleaseDate),
+    hindiOttPopular: popularItems.map(withAvengersReleaseDate),
+    ottHindi: popularItems.map(withAvengersReleaseDate),
+    collections: collections.map(collection => ({
+      ...collection,
+      items: (collection.items || []).map(withAvengersReleaseDate)
+    }))
   };
 }
 
 async function getContent() {
-  const cacheIsFresh = contentCache?.cacheVersion === 24
+  const cacheIsFresh = contentCache?.cacheVersion === 27
     && Date.now() - new Date(contentCache.updatedAt).getTime() < refreshInterval;
   const cacheIsCompatible = contentCache?.cacheVersion >= 14;
   if (cacheIsFresh) return completeHindiOttLists(contentCache);

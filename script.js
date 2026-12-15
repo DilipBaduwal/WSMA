@@ -156,15 +156,15 @@ function trendCard(item, index) {
 function renderSpotlight(items) {
   const element = document.querySelector('#spotlight');
   if (!element || !items.length) return;
-  const panchayat = items.find(candidate => /^panchayat$/i.test(candidate.title));
-  const item = panchayat || items.find(candidate => candidate.backdropUrl || candidate.posterUrl) || items[0];
+  const avengersDoomsday = items.find(candidate => /^avengers:\s*doomsday$/i.test(candidate.title));
+  const item = avengersDoomsday || items.find(candidate => candidate.backdropUrl || candidate.posterUrl) || items[0];
   const key = escapeHtml(itemKey(item));
   const image = item.backdropUrl || item.posterUrl;
-  const isPanchayat = /^panchayat$/i.test(item.title);
-  const spotlightTitle = isPanchayat ? 'Panchayat Season 5' : item.title;
-  const spotlightLabel = isPanchayat ? "TODAY'S OTT RELEASE" : "TODAY'S SHORTLIST";
-  const spotlightKicker = isPanchayat
-    ? `SERIES · SEASON 5 · ${escapeHtml(item.streamingPlatforms?.join(' · ') || 'AMAZON PRIME VIDEO')} · 3 DEC 2026`
+  const isAvengersDoomsday = /^avengers:\s*doomsday$/i.test(item.title);
+  const spotlightTitle = item.displayTitle || item.title;
+  const spotlightLabel = isAvengersDoomsday ? "TODAY'S RELEASE" : "TODAY'S SHORTLIST";
+  const spotlightKicker = isAvengersDoomsday
+    ? `${escapeHtml(item.label || 'MOVIE')} · THEATRICAL · 17 DEC 2026`
     : `${escapeHtml(item.label || 'MOVIE')} · ${escapeHtml(releaseStatus(item))} · ${releaseAndGenres(item)}`;
   element.innerHTML = `<article class="spotlight-card">
     ${image ? `<img class="spotlight-art" src="${imageUrl(image)}" alt="${escapeHtml(item.title)} artwork" data-title-image>` : ''}
@@ -173,12 +173,32 @@ function renderSpotlight(items) {
     <div class="spotlight-content">
       <span class="spotlight-kicker">${spotlightKicker}</span>
       <h2>${escapeHtml(spotlightTitle)}</h2>
+      ${isAvengersDoomsday ? '<div class="release-countdown" data-release-countdown aria-label="Countdown to Avengers: Doomsday release"></div>' : ''}
       <div class="spotlight-rating">${tmdbRating(item)}</div>
       <p>${escapeHtml(item.description || item.overview || audienceFit(item))}</p>
       <button class="primary" type="button" data-open-title="${key}">Should I watch it? <span>↗</span></button>
     </div>
   </article>
   <div class="spotlight-caption"><span>Posters and ratings from TMDB</span><span>Details & audience fit <b>↗</b></span></div>`;
+  if (isAvengersDoomsday) updateReleaseCountdown();
+}
+
+function updateReleaseCountdown() {
+  const element = document.querySelector('[data-release-countdown]');
+  if (!element) return;
+  const releaseAt = new Date('2026-12-17T00:00:00+05:30').getTime();
+  const update = () => {
+    const remaining = Math.max(0, releaseAt - Date.now());
+    const days = Math.floor(remaining / 86400000);
+    const hours = Math.floor((remaining % 86400000) / 3600000);
+    const minutes = Math.floor((remaining % 3600000) / 60000);
+    const seconds = Math.floor((remaining % 60000) / 1000);
+    element.textContent = remaining
+      ? `${days}d ${hours}h ${minutes}m ${seconds}s to release`
+      : 'Now releasing';
+  };
+  update();
+  window.setInterval(update, 1000);
 }
 
 function renderCollectionTiles(collections) {
