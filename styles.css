@@ -62,7 +62,6 @@ a{color:inherit}
 .spotlight-content h2{font:700 clamp(26px,2.7vw,36px)/1.03 var(--serif);letter-spacing:-.03em;margin:10px 0}
 .spotlight-rating{display:flex;align-items:center;gap:8px;font:10px var(--mono)}
 .spotlight-rating .rating-source{color:#cbc9c4}
-.release-countdown{margin-top:8px;color:var(--orange-soft);font:700 11px/1.4 var(--mono);letter-spacing:.04em;text-transform:uppercase}
 .spotlight-content>p{font-size:11px;line-height:1.55;color:#d4d3d0;margin:13px 0 17px}
 .spotlight-content .primary{font-size:9px;padding:11px 13px}
 .spotlight-caption{display:flex;justify-content:space-between;color:#8e918f;font:8px var(--mono);padding-top:10px;text-transform:uppercase;letter-spacing:.04em}

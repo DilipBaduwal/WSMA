@@ -1130,10 +1130,10 @@ async function handler(req, res) {
     }
 
     const file = requestUrl.pathname === '/' ? 'index.html' : decodeURIComponent(requestUrl.pathname.slice(1));
-    if (!publicFiles.has(file)) return send(res, 404, 'text/plain', 'Not found');
+    if (!publicFiles.has(file) && !file.startsWith('assets/')) return send(res, 404, 'text/plain', 'Not found');
     const type = file.endsWith('.css') ? 'text/css'
       : file.endsWith('.js') ? 'text/javascript'
-      : file.endsWith('.jpeg') ? 'image/jpeg'
+      : file.endsWith('.jpeg') || file.endsWith('.jpg') ? 'image/jpeg'
       : 'text/html';
     return send(res, 200, type, fs.readFileSync(path.join(root, file)));
   } catch (error) {
